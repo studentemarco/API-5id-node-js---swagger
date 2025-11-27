@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 // Middleware di autenticazione Bearer
 function authMiddleware(req, res, next) {
@@ -41,7 +42,29 @@ function authMiddleware(req, res, next) {
  *       200:
  *         description: A list of users
  */
+// Conditional GET middleware for /users (use only Last-Modified)
+router.use('/users', (req, res, next) => {
+    // Apply conditional GET only to safe idempotent methods
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
 
+    const usersPath = path.join(__dirname, '../../users.json');
+    fs.stat(usersPath, (statErr, stats) => {
+        if (statErr) return next(); // let the route handle missing file / errors
+
+        const lastModified = stats.mtime.toUTCString();
+        res.setHeader('Last-Modified', lastModified);
+
+        const ifModifiedSince = req.headers['if-modified-since'];
+        if (ifModifiedSince) {
+            const imsTime = Date.parse(ifModifiedSince);
+            if (!isNaN(imsTime) && imsTime >= stats.mtime.getTime()) {
+                return res.status(304).end();
+            }
+        }
+
+        next();
+    });
+});
 router.get('/users', (req, res) => {
     const usersPath = path.join(__dirname, '../../users.json');
     fs.readFile(usersPath, 'utf8', (err, data) => {
